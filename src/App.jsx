@@ -22,7 +22,7 @@ export default function App() {
     setResults(null)
     setError(null)
     try {
-      const res = await fetch('https://tax-code-lookup-dfy9.onrender.com/api/lookup', {
+      const res = await fetch('https://tax-code-lookup-d1y9.onrender.com/api/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query })
