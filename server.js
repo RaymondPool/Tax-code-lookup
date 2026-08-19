@@ -1,8 +1,12 @@
+import 'dotenv/config';
 import express from 'express';
-import dotenv from 'dotenv';
 import Anthropic from '@anthropic-ai/sdk';
-
-dotenv.config();
+import stripeWebhook from './routes/stripeWebhook.js';
+import stripeRoutes from './routes/stripe.js';
+import firmsRoutes from './routes/firms.js';
+import historyRoutes from './routes/history.js';
+import { requireAuth } from './middleware/auth.js';
+import { requireActiveSubscription } from './middleware/subscription.js';
 
 const app = express();
 
@@ -10,7 +14,7 @@ const app = express();
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -19,13 +23,20 @@ app.use((req, res, next) => {
   next();
 });
 
+// Webhook must be mounted with raw body BEFORE express.json()
+app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
+
 app.use(express.json());
+
+app.use('/api/firms', firmsRoutes);
+app.use('/api/stripe', stripeRoutes);
+app.use('/api/history', historyRoutes);
 
 const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY ?? null
 });
 
-app.post('/api/lookup', async (req, res) => {
+app.post('/api/lookup', requireAuth, requireActiveSubscription, async (req, res) => {
   const { query } = req.body;
 
   try {
