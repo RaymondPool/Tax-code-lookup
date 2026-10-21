@@ -27,10 +27,11 @@ export function AuthProvider({ children }) {
   const signIn = (email, password) => supabase.auth.signInWithPassword({ email, password });
   const signOut = () => supabase.auth.signOut();
 
-  // Use this when calling your Express backend
-  const getAuthHeader = () => ({
-    Authorization: `Bearer ${session?.access_token}`,
-  });
+  // Use this when calling your Express backend. Omits the header entirely when
+  // logged out, so anonymous requests don't send a bogus "Bearer undefined"
+  // that would get mistaken for a real (if invalid) token server-side.
+  const getAuthHeader = () =>
+    session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
 
   return (
     <AuthContext.Provider

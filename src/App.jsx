@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from './context/AuthContext'
 import Login from './components/Login'
 import { useResearchHistory } from './lib/useResearchHistory'
@@ -7,6 +7,7 @@ import ResearchDisclaimer from './components/ResearchDisclaimer'
 import Billing from './components/Billing'
 import CreateFirm from './components/CreateFirm'
 import JoinFirm from './components/JoinFirm'
+import { getAnonId } from './lib/anonId'
 import './App.css'
 import ReactMarkdown from 'react-markdown';
 
@@ -14,21 +15,37 @@ const SCENARIOS = [
   "S-corp owner taking reasonable compensation",
   "Home office deduction for LLC member",
   "$45K vehicle purchase, 80% business use",
-  "Client received crypto as payment",
-  "Retirement contribution limits — self-employed",
-  "Forgiven PPP loan income treatment",
 ]
+
+const ANON_TRIAL_LIMIT = 5
 
 export default function App() {
   const { user, loading: authLoading, getAuthHeader } = useAuth()
   const { saveQuery } = useResearchHistory()
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
+  const [slowNotice, setSlowNotice] = useState(false)
   const [results, setResults] = useState(null)
   const [error, setError] = useState(null)
   const [view, setView] = useState(null)
+  const [loginMode, setLoginMode] = useState('signin')
   const [accountFirm, setAccountFirm] = useState(undefined)
   const [trialExhausted, setTrialExhausted] = useState(false)
+  const [anonTrialExhausted, setAnonTrialExhausted] = useState(false)
+  const [trialRemaining, setTrialRemaining] = useState(ANON_TRIAL_LIMIT)
+
+  // Loading state has two stages: an immediate message, then after 8s (likely
+  // a cold-started Render instance) a note that the first search is slow.
+  useEffect(() => {
+    if (!loading) return
+    const timer = setTimeout(() => setSlowNotice(true), 8000)
+    return () => clearTimeout(timer)
+  }, [loading])
+
+  function openLogin(mode) {
+    setLoginMode(mode)
+    setView('login')
+  }
 
   async function openAccount() {
     setView('account')
@@ -41,32 +58,44 @@ export default function App() {
   async function runLookup() {
     if (!query.trim()) return
     setLoading(true)
+    setSlowNotice(false)
     setResults(null)
     setError(null)
     setTrialExhausted(false)
+    setAnonTrialExhausted(false)
     try {
       const res = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/lookup`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+        headers: { 'Content-Type': 'application/json', 'X-Anon-Id': getAnonId(), ...getAuthHeader() },
         body: JSON.stringify({ query })
       })
       const data = await res.json()
       console.log('Response data:', data)
       if (data.error === 'trial_exhausted') {
-        setTrialExhausted(true)
+        if (user) {
+          setTrialExhausted(true)
+        } else {
+          setAnonTrialExhausted(true)
+          setTrialRemaining(0)
+        }
       } else if (data.error) {
         setError(data.error)
       } else {
         const output = data.result ?? data
         setResults(output)
-        try {
-          const ircSections = typeof output === 'string'
-            ? []
-            : (output.codes ?? []).map(c => c.section)
-          const answer = typeof output === 'string' ? output : JSON.stringify(output)
-          await saveQuery(query, answer, ircSections)
-        } catch (err) {
-          console.error('Failed to save query to history:', err)
+        if (typeof data.trialRemaining === 'number') {
+          setTrialRemaining(data.trialRemaining)
+        }
+        if (user) {
+          try {
+            const ircSections = typeof output === 'string'
+              ? []
+              : (output.codes ?? []).map(c => c.section)
+            const answer = typeof output === 'string' ? output : JSON.stringify(output)
+            await saveQuery(query, answer, ircSections)
+          } catch (err) {
+            console.error('Failed to save query to history:', err)
+          }
         }
       }
     } catch {
@@ -76,7 +105,12 @@ export default function App() {
   }
 
   if (authLoading) return null
-  if (!user) return <Login />
+
+  // The !user guard means a successful login/signup drops straight back to the
+  // app on next render, without needing an effect to reset `view`.
+  if (view === 'login' && !user) {
+    return <Login initialMode={loginMode} onBack={() => setView(null)} />
+  }
 
   if (view === 'account') {
     return (
@@ -108,20 +142,42 @@ export default function App() {
   return (
     <div className="lookup-layout" style={{ fontFamily: 'system-ui, sans-serif' }}>
       <div className="lookup-main">
-      <div style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <div style={{ display: 'inline-block', fontSize: 11, fontWeight: 600, background: '#e0f2fe', color: '#0369a1', padding: '3px 10px', borderRadius: 6, marginBottom: 10 }}>
-            Bayou Bros — AI Tax Research
-          </div>
-          <h1 style={{ fontSize: 26, fontWeight: 600, margin: '0 0 6px' }}>Tax code lookup</h1>
-          <p style={{ color: '#64748b', margin: 0 }}>Describe your client situation and get relevant IRC sections instantly.</p>
+      <div style={{ marginBottom: '1.5rem', display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ display: 'inline-block', fontSize: 11, fontWeight: 600, background: '#e0f2fe', color: '#0369a1', padding: '3px 10px', borderRadius: 6 }}>
+          Bayou Bros — AI Tax Research
         </div>
-        <button
-          onClick={openAccount}
-          style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 14px', fontSize: 13, color: '#475569', cursor: 'pointer', whiteSpace: 'nowrap', marginLeft: 16 }}
-        >
-          Account
-        </button>
+        {user ? (
+          <button
+            onClick={openAccount}
+            style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 14px', fontSize: 13, color: '#475569', cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            Account
+          </button>
+        ) : (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => openLogin('signin')}
+              style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: 8, padding: '6px 14px', fontSize: 13, color: '#475569', cursor: 'pointer', whiteSpace: 'nowrap' }}
+            >
+              Sign in
+            </button>
+            <button
+              onClick={() => openLogin('signup')}
+              style={{ background: '#1BA6A0', border: 'none', borderRadius: 8, padding: '6px 14px', fontSize: 13, fontWeight: 600, color: '#fff', cursor: 'pointer', whiteSpace: 'nowrap' }}
+            >
+              Create account
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginBottom: '1.5rem' }}>
+        <h1 style={{ fontSize: 28, lineHeight: 1.25, letterSpacing: 'normal', fontWeight: 600, margin: '0 0 8px', color: '#0f172a' }}>
+          Describe a tax scenario. Get the relevant IRC sections in seconds.
+        </h1>
+        <p style={{ color: '#64748b', margin: 0, fontSize: 15 }}>
+          Built for CPAs, EAs, and tax attorneys. AI-assisted research, always verify against primary sources.
+        </p>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginBottom: 16 }}>
@@ -133,12 +189,12 @@ export default function App() {
         ))}
       </div>
 
-      <div style={{ border: '1px solid #cbd5e1', borderRadius: 12, overflow: 'hidden', marginBottom: 16 }}>
+      <div style={{ border: '1px solid #cbd5e1', borderRadius: 12, overflow: 'hidden', marginBottom: 8, background: '#fff' }}>
         <textarea
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="e.g. My client is a sole proprietor who purchased a $45,000 vehicle for business use."
-          style={{ width: '100%', minHeight: 100, padding: '14px 16px', fontSize: 15, border: 'none', outline: 'none', resize: 'none', fontFamily: 'inherit', boxSizing: 'border-box' }}
+          style={{ width: '100%', minHeight: 100, padding: '14px 16px', fontSize: 15, border: 'none', outline: 'none', resize: 'none', fontFamily: 'inherit', boxSizing: 'border-box', background: '#fff', color: '#0f172a' }}
         />
         <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '10px 14px', borderTop: '1px solid #f1f5f9' }}>
           <button onClick={runLookup} disabled={loading}
@@ -147,6 +203,21 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {!user && (
+        <p style={{ color: '#64748b', fontSize: 13, margin: '0 0 16px' }}>
+          {trialRemaining} free lookup{trialRemaining === 1 ? '' : 's'} left
+        </p>
+      )}
+
+      {loading && (
+        <div style={{ color: '#64748b', fontSize: 13, marginBottom: 16 }}>
+          <p style={{ margin: 0 }}>Researching IRC sections...</p>
+          {slowNotice && (
+            <p style={{ margin: '4px 0 0' }}>Warming up the server, the first search can take up to a minute.</p>
+          )}
+        </div>
+      )}
 
       {trialExhausted && (
         <div style={{ background: '#FFF8E6', border: '1px solid #F0D68A', borderRadius: 8, padding: '12px 16px', marginBottom: 16 }}>
@@ -162,6 +233,27 @@ export default function App() {
           >
             Set up your firm →
           </button>
+        </div>
+      )}
+      {anonTrialExhausted && (
+        <div style={{ background: '#FFF8E6', border: '1px solid #F0D68A', borderRadius: 8, padding: '12px 16px', marginBottom: 16 }}>
+          <p style={{ margin: '0 0 10px', color: '#4A4032', fontSize: 14, lineHeight: 1.5 }}>
+            You've used your 5 free lookups. Create a free account to keep going and save your research.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => openLogin('signup')}
+              style={{ background: '#1BA6A0', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            >
+              Create account
+            </button>
+            <button
+              onClick={() => openLogin('signin')}
+              style={{ background: 'none', color: '#4A4032', border: '1px solid #F0D68A', borderRadius: 6, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            >
+              Sign in
+            </button>
+          </div>
         </div>
       )}
       {error && (
@@ -213,12 +305,37 @@ export default function App() {
             ))}
           </div>
         )}
+        {!user && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '12px 0' }}>
+            <button
+              onClick={() => openLogin('signup')}
+              style={{ background: 'none', border: '1px solid #99D9D5', color: '#0F7A75', borderRadius: 6, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            >
+              Create a free account to save this result
+            </button>
+          </div>
+        )}
         <ResearchDisclaimer />
         </>
       )}
       </div>
       <div className="lookup-sidebar">
-        <ResearchHistory onSelect={(item) => setQuery(item.question)} />
+        {user ? (
+          <ResearchHistory onSelect={(item) => setQuery(item.question)} />
+        ) : (
+          <div style={{ color: '#6B7280', fontSize: '0.9rem' }}>
+            <h3 style={{ fontFamily: "'Bebas Neue', sans-serif", color: '#0B1E33', marginBottom: '0.75rem' }}>
+              Recent Research
+            </h3>
+            <p style={{ margin: '0 0 10px' }}>Create a free account to save your research here.</p>
+            <button
+              onClick={() => openLogin('signup')}
+              style={{ background: '#1BA6A0', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            >
+              Create account
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

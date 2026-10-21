@@ -10,6 +10,11 @@ const PLAN_LIMITS = {
 
 const FREE_TRIAL_QUERIES = 5; // lifetime, for users with no subscription
 
+// Anonymous (logged-out) lookups are tracked separately in the `anonymous_trials`
+// table via the consume_anon_trial RPC — see middleware/anonTrial.js. They never
+// touch research_queries and do NOT count toward FREE_TRIAL_QUERIES above; once
+// someone signs up they start this account trial fresh.
+
 // Attach to any route that costs you money (i.e. your Claude lookup endpoint)
 async function requireActiveSubscription(req, res, next) {
   const { data: profile } = await req.supabase

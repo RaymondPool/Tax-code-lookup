@@ -5,16 +5,19 @@ import stripeWebhook from './routes/stripeWebhook.js';
 import stripeRoutes from './routes/stripe.js';
 import firmsRoutes from './routes/firms.js';
 import historyRoutes from './routes/history.js';
-import { requireAuth } from './middleware/auth.js';
-import { requireActiveSubscription } from './middleware/subscription.js';
+import { requireAuthOrAnonTrial } from './middleware/anonTrial.js';
 
 const app = express();
+
+// Render sits behind a reverse proxy — needed so req.ip reflects the real
+// client IP (X-Forwarded-For) instead of the proxy's, for the anon IP cap.
+app.set('trust proxy', 1);
 
 // Manual CORS — handles everything explicitly
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Anon-Id');
   
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -36,7 +39,7 @@ const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY ?? null
 });
 
-app.post('/api/lookup', requireAuth, requireActiveSubscription, async (req, res) => {
+app.post('/api/lookup', requireAuthOrAnonTrial, async (req, res) => {
   const { query } = req.body;
 
   try {
@@ -66,7 +69,10 @@ app.post('/api/lookup', requireAuth, requireActiveSubscription, async (req, res)
       resultText = JSON.stringify(message ?? {});
     }
 
-    res.json({ result: resultText });
+    res.json({
+      result: resultText,
+      ...(req.isAnon ? { trialRemaining: req.trialRemaining } : {}),
+    });
   } catch (error) {
     console.error('Anthropic API error:', error);
     res.status(500).json({ error: 'Failed to fetch tax code information', detail: String(error) });

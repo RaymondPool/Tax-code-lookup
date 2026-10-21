@@ -4,14 +4,31 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 
-export default function Login() {
+const COPY = {
+  signin: {
+    title: 'Welcome back',
+    subtitle: 'Bayou Bros AI Tax Research',
+    submitLabel: 'Sign in',
+    toggleText: 'New here? Create a free account',
+  },
+  signup: {
+    title: 'Create your free account',
+    subtitle: 'Save your research and keep going after your free lookups.',
+    submitLabel: 'Create free account',
+    toggleText: 'Already have an account? Sign in',
+  },
+};
+
+export default function Login({ initialMode = 'signin', onBack }) {
   const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState('signin'); // signin | signup
+  const [mode, setMode] = useState(initialMode); // signin | signup
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const copy = COPY[mode];
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -41,55 +58,66 @@ export default function Login() {
 
   return (
     <div style={styles.wrapper}>
-      <form onSubmit={handleSubmit} style={styles.card}>
-        <h1 style={styles.title}>{mode === 'signin' ? 'Sign in' : 'Create your account'}</h1>
-        <p style={styles.subtitle}>Bayou Bros AI Tax Research</p>
-
-        <label style={styles.label}>Email</label>
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          autoComplete="email"
-          style={styles.input}
-        />
-
-        <label style={styles.label}>Password</label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          minLength={8}
-          autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-          style={styles.input}
-        />
-        {mode === 'signup' && (
-          <p style={styles.hint}>At least 8 characters.</p>
+      <div style={styles.card}>
+        {onBack && (
+          <button type="button" onClick={onBack} style={styles.back}>
+            ← Try it without an account
+          </button>
         )}
+        <form onSubmit={handleSubmit}>
+          <h1 style={styles.title}>{copy.title}</h1>
+          <p style={styles.subtitle}>{copy.subtitle}</p>
 
-        {error && <p style={styles.error}>{error}</p>}
-        {notice && <p style={styles.notice}>{notice}</p>}
+          <label style={styles.label}>Email</label>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+            style={styles.input}
+          />
 
-        <button type="submit" disabled={busy} style={styles.button}>
-          {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Sign up'}
-        </button>
+          <label style={styles.label}>Password</label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={8}
+            autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+            style={styles.input}
+          />
+          {mode === 'signup' && (
+            <p style={styles.hint}>At least 8 characters.</p>
+          )}
 
-        <button
-          type="button"
-          onClick={() => {
-            setMode(mode === 'signin' ? 'signup' : 'signin');
-            setError('');
-            setNotice('');
-          }}
-          style={styles.toggle}
-        >
-          {mode === 'signin'
-            ? "Don't have an account? Sign up"
-            : 'Already have an account? Sign in'}
-        </button>
-      </form>
+          {error && <p style={styles.error}>{error}</p>}
+          {notice && <p style={styles.notice}>{notice}</p>}
+
+          <button type="submit" disabled={busy} style={styles.button}>
+            {busy ? 'Please wait…' : copy.submitLabel}
+          </button>
+
+          {mode === 'signup' && (
+            <p style={styles.note}>
+              We'll email you a link to confirm your address. Check spam if it doesn't show up in a minute.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setMode(mode === 'signin' ? 'signup' : 'signin');
+              setError('');
+              setNotice('');
+            }}
+            style={styles.toggle}
+          >
+            {copy.toggleText}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
@@ -111,10 +139,23 @@ const styles = {
     width: '100%',
     maxWidth: '380px',
     boxShadow: '0 10px 30px rgba(0,0,0,0.25)',
+    boxSizing: 'border-box',
+  },
+  back: {
+    display: 'block',
+    background: 'none',
+    border: 'none',
+    color: '#1BA6A0',
+    fontSize: '0.85rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    padding: 0,
+    marginBottom: '1.25rem',
   },
   title: {
     fontFamily: "'Bebas Neue', sans-serif",
-    fontSize: '2rem',
+    fontSize: 'clamp(1.5rem, 7vw, 2rem)',
+    lineHeight: 1.2,
     letterSpacing: '0.02em',
     color: '#0B1E33',
     margin: 0,
@@ -123,7 +164,8 @@ const styles = {
     color: '#1BA6A0',
     fontSize: '0.85rem',
     fontWeight: 600,
-    marginTop: '0.25rem',
+    lineHeight: 1.4,
+    marginTop: '0.4rem',
     marginBottom: '1.5rem',
   },
   label: {
@@ -137,7 +179,9 @@ const styles = {
     width: '100%',
     padding: '0.6rem 0.75rem',
     borderRadius: '8px',
-    border: '1px solid #D1D5DB',
+    border: '1px solid #9CA3AF',
+    background: '#ffffff',
+    color: '#111827',
     fontSize: '1rem',
     boxSizing: 'border-box',
   },
@@ -163,6 +207,12 @@ const styles = {
     fontWeight: 700,
     fontSize: '1rem',
     cursor: 'pointer',
+  },
+  note: {
+    fontSize: '0.75rem',
+    color: '#6B7280',
+    lineHeight: 1.4,
+    margin: '0.6rem 0 0',
   },
   toggle: {
     display: 'block',
