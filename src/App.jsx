@@ -10,6 +10,7 @@ import JoinFirm from './components/JoinFirm'
 import { getAnonId } from './lib/anonId'
 import './App.css'
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const SCENARIOS = [
   "S-corp owner taking reasonable compensation",
@@ -263,10 +264,10 @@ export default function App() {
       )}
 
       {results && (
-        <>
+        <div style={{ textAlign: 'left' }}>
         {typeof results === 'string' ? (
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: '12px 24px', color: '#475569', lineHeight: 1.7 }}>
-            <ReactMarkdown>{results}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{results}</ReactMarkdown>
           </div>
         ) : (
           <div>
@@ -316,7 +317,7 @@ export default function App() {
           </div>
         )}
         <ResearchDisclaimer />
-        </>
+        </div>
       )}
       </div>
       <div className="lookup-sidebar">
